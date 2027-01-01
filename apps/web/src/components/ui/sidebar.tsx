@@ -942,6 +942,9 @@ const sidebarMenuButtonVariants = cva(
       variant: {
         default: "font-medium text-sidebar-muted-foreground/80",
         outline: "bg-sidebar-control-surface ring-1 ring-sidebar-border",
+        // Tight icon rows: a ring would frame the icon, so focus shows as the hover fill.
+        toolbar:
+          "font-medium text-sidebar-muted-foreground/80 focus-visible:bg-sidebar-row-hover focus-visible:ring-0",
       },
     },
   },

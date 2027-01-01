@@ -148,6 +148,7 @@ function sidebarOutlines(
   activeKey: string | null,
   settledThreads: readonly Thread[],
   loadedThreads: readonly Thread[],
+  forceExpanded: boolean,
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -171,7 +172,8 @@ function sidebarOutlines(
         partial:
           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
         active: activeKey !== null && keys.includes(activeKey),
-        collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
+        collapsed:
+          !forceExpanded && toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
         sharedWakeAt:
           section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
             ? (members[0]!.snoozedUntil ?? null)
@@ -202,6 +204,8 @@ export function useSidebarOutlines(input: {
   readonly settledThreads: readonly Thread[];
   /** Every loaded thread, so a heading finds its group's icon in a closed section. */
   readonly loadedThreads: readonly Thread[];
+  /** Shows every group open without changing what is saved. */
+  readonly forceExpanded: boolean;
 }) {
   const { routeKey, threadKeys } = input;
   const [stored, setStored] = useLocalStorage(
@@ -224,8 +228,30 @@ export function useSidebarOutlines(input: {
     routeKey,
     input.settledThreads,
     input.loadedThreads,
+    input.forceExpanded,
   );
+  const listedGroups = [...new Set(outlines.values())];
+  const anyGroupExpanded = listedGroups.some((outline) => !outline.collapsed);
+  /** Collapses every listed group, or expands them all when none is open. */
+  const toggleAllGroups = () => {
+    const listedKeys = new Set(
+      listedGroups.map((outline) => collapseKey(outline.section, outline.group.id)),
+    );
+    const toggledKeys = listedGroups.flatMap((outline) =>
+      anyGroupExpanded !== startsCollapsed(outline.section)
+        ? [collapseKey(outline.section, outline.group.id)]
+        : [],
+    );
+    setStored((ids) =>
+      [...ids.filter((id) => !listedKeys.has(id)), ...new Set(toggledKeys)].slice(
+        -MAX_COLLAPSED_GROUPS,
+      ),
+    );
+  };
   return {
+    hasGroups: listedGroups.length > 0,
+    anyGroupExpanded,
+    toggleAllGroups,
     /** By thread key. */
     outlines,
     /** By heading row id. */

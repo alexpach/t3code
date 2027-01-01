@@ -35,6 +35,8 @@ import {
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
   withoutRemovedCheckout,
+  makeThreadNameMatcher,
+  nextSidebarStatusListing,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -104,6 +106,28 @@ function makeLatestRun(overrides?: {
       overrides?.completedAt !== undefined ? overrides.completedAt : "2026-03-09T10:05:00.000Z",
   };
 }
+
+describe("sidebar status filter and name search", () => {
+  it("keeps the open thread listed until another thread opens", () => {
+    expect(nextSidebarStatusListing(["a", "b"], ["b"], "a")).toEqual(["b", "a"]);
+    expect(nextSidebarStatusListing(["b", "a"], ["b"], "b")).toEqual(["b"]);
+    expect(nextSidebarStatusListing(["b"], [], null)).toEqual([]);
+    expect(nextSidebarStatusListing(["b"], ["b"], "elsewhere")).toEqual(["b"]);
+  });
+
+  it("matches thread titles and group names across hyphens, case and accents", () => {
+    const thread = (title: string, name?: string) => ({
+      title,
+      ...(name === undefined ? {} : { group: { id: "group", name } }),
+    });
+    const matches = makeThreadNameMatcher("sfl-security");
+    expect(matches(thread("Audit SFL Security"))).toBe(true);
+    expect(matches(thread("sfl_security scan"))).toBe(true);
+    expect(matches(thread("Rotate keys", "SFL-Security"))).toBe(true);
+    expect(matches(thread("Security review"))).toBe(false);
+    expect(makeThreadNameMatcher("resume")(thread("Résumé parser"))).toBe(true);
+  });
+});
 
 describe("withoutRemovedCheckout", () => {
   const worktree = { branch: "t3/task", worktreePath: "/worktrees/task" };

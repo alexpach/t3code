@@ -23,7 +23,6 @@ import {
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
-import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
@@ -132,7 +131,6 @@ import {
   terminalStatusFromRunningIds,
   type TerminalStatusIndicator,
   useLinkedThreadPullRequestWithSupport,
-  ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import {
   pickSnoozePreset,
@@ -142,7 +140,6 @@ import {
 } from "../Sidebar.snooze";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
@@ -2442,10 +2439,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   isRouteActive: boolean;
   resultId: string;
   resultIndex: number;
-  searchMatch: EnvironmentThreadSearchMatch | null;
-  searchQuery: string;
-  /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
-  searchMatchQuery?: string;
+  /** The row sits under its thread group's name. */
+  inGroup: boolean;
   onHighlight: (resultIndex: number) => void;
   onSelect: (thread: SidebarThreadSummary) => void;
   onContextMenu: (
@@ -2533,7 +2528,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     <li
       ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
       role="presentation"
-      className="list-none"
+      className={cn("list-none", props.inGroup && "ps-4")}
       {...fileDropHandlers}
     >
       <ThreadHoverCardTrigger
@@ -2564,7 +2559,6 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             tabIndex={-1}
             aria-selected={props.isHighlighted}
             aria-current={accessibility.current}
-            aria-describedby={`${props.resultId}-pr`}
             aria-label={accessibility.label}
             {...dragListeners}
             onMouseMove={() => props.onHighlight(props.resultIndex)}
@@ -2632,27 +2626,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
               ) : null}
             </span>
-            <span id={`${props.resultId}-pr`} className="contents">
-              <ThreadSearchPullRequestNumber
-                thread={thread}
-                query={props.searchQuery}
-                enabled={leaseLiveStatus}
-                settled={props.isSettled}
-              />
-            </span>
             <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>
           </span>
-          {props.searchMatch ? (
-            <ThreadSearchMatchExcerpt
-              match={{
-                source: props.searchMatch.source,
-                snippet: props.searchMatch.snippet,
-                query: props.searchMatchQuery ?? props.searchQuery,
-              }}
-            />
-          ) : null}
         </span>
       </ThreadHoverCardTrigger>
     </li>

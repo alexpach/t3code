@@ -198,8 +198,7 @@ it("hides and restores an environment's threads and drafts from the project pick
   const remoteThread = screen.getByText("Thread 1").first();
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
-  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "All environments" }).click();
+  await screen.getByRole("button", { name: "Filter environments" }).click();
   await page.getByRole("checkbox", { name: "Studio" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   await expect.element(remoteThread).not.toBeInTheDocument();
@@ -800,6 +799,105 @@ describe("sidebar render isolation", () => {
     await userEvent.fill(search, "Thread");
     await expect.element(results.nth(0)).toHaveAttribute("aria-selected", "true");
     expect(rendersOfUntouched(), "redundant search result renders while typing").toBe(0);
+  });
+});
+
+describe("sidebar toolbar", () => {
+  it("filters by status, searches names by section, and toggles every group", async () => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
+    const web = project("web");
+    const group = { id: "security", name: "Security" };
+    const settled = { settledOverride: "settled", settledAt: "2026-01-01T00:00:00.000Z" } as const;
+    const threads = [
+      { ...threadShell(web.id, 0), title: "Rotate keys", group, hasPendingUserInput: true },
+      { ...threadShell(web.id, 1), title: "Audit login", group },
+      {
+        ...threadShell(web.id, 2),
+        title: "Landing page",
+        // A plan to read is not a question, so it does not count as Needs you.
+        interactionMode: "plan" as const,
+        hasActionableProposedPlan: true,
+        latestRun: {
+          runId: RunId.make("plan"),
+          status: "completed" as const,
+          requestedAt: null,
+          startedAt: "2026-01-01T00:00:00.000Z",
+          completedAt: "2026-01-01T00:01:00.000Z",
+          assistantMessageId: null,
+        },
+        lastVisitedAt: "2026-01-01T00:02:00.000Z",
+      },
+      { ...threadShell(web.id, 3), title: "Old security scan", ...settled },
+      {
+        ...threadShell(web.id, 4),
+        title: "Security scan reminder",
+        snoozedAt: "2026-01-01T00:00:00.000Z",
+        snoozedUntil: "2099-01-01T00:00:00.000Z",
+      },
+    ];
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    stack.defer(() => vi.mocked(useProjects).mockReset());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockReset());
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const rotate = screen.getByText("Rotate keys");
+    const audit = screen.getByText("Audit login");
+    const landing = screen.getByText("Landing page");
+
+    const statuses = screen.getByRole("group", { name: "Filter by status" });
+    await expect.element(statuses.getByRole("button")).toHaveLength(1);
+    const needsYou = statuses.getByRole("button", { name: "Needs you" });
+    await needsYou.click();
+    await expect.element(needsYou).toHaveAttribute("aria-pressed", "true");
+    await expect.element(rotate).toBeInTheDocument();
+    await expect.element(audit).not.toBeInTheDocument();
+    await expect.element(landing).not.toBeInTheDocument();
+    await needsYou.click();
+    await expect.element(landing).toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Collapse all groups" }).click();
+    await expect.element(audit).not.toBeInTheDocument();
+    await expect.element(landing).toBeInTheDocument();
+    await screen.getByRole("button", { name: "Expand all groups" }).click();
+    await expect.element(audit).toBeInTheDocument();
+
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await userEvent.fill(search, "security");
+    const results = screen.getByRole("listbox", { name: "Thread search results" });
+    const options = results.getByRole("option");
+    await expect.element(options).toHaveLength(2);
+    await results.getByRole("button", { name: /^Settled/ }).click();
+    await expect.element(options).toHaveLength(3);
+    expect(results.element().textContent).toMatch(
+      /^Active2Security.*Rotate keys.*Audit login.*Snoozed1.*Settled1.*Old security scan/,
+    );
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(options.nth(2)).toHaveAttribute("aria-selected", "true");
+    await expect.element(needsYou).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Clear thread search" }).click();
+    await expect.element(needsYou).not.toBeInTheDocument();
+    await userEvent.fill(search, "scan");
+    await expect.element(options).toHaveLength(0);
+    using navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(navigate).not.toHaveBeenCalled();
+    await results.getByRole("button", { name: /^Snoozed/ }).click();
+    await expect.element(options).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-4" }) }),
+    );
+    await screen.getByRole("button", { name: "Clear thread search" }).click();
+    await screen.getByRole("button", { name: "Close thread search" }).click();
+    await expect.element(needsYou).toBeInTheDocument();
   });
 });
 

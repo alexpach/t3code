@@ -86,7 +86,7 @@ it("keeps the search query and results after opening a result", async () => {
   expect(useSearchQueryHistoryStore.getState().queries[0]).toBe("search-second");
 });
 
-it("finds threads by the project group's name their rows show", async () => {
+it("searches thread titles, not the project names their rows show", async () => {
   const repositoryIdentity = {
     canonicalKey: "github.com/acme/render",
     locator: {
@@ -105,8 +105,10 @@ it("finds threads by the project group's name their rows show", async () => {
     ],
   });
   await using _app = app;
-  await userEvent.fill(search, "acme");
+  await userEvent.fill(search, "search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
+  await userEvent.fill(search, "acme");
+  await expect.element(results).not.toBeInTheDocument();
 });
 
 it("reopens and clears recent searches", async () => {

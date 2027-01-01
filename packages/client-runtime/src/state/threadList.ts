@@ -17,6 +17,7 @@ import {
   sortWorkingThreadsBySend,
 } from "./threadInbox.ts";
 import {
+  filterSearchableThreads,
   insertLead,
   threadSearchMatchKey,
   threadSearchSubject,
@@ -463,6 +464,39 @@ export function deriveThreadListShelves<
     settledCount,
     hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
   };
+}
+
+export interface ThreadSearchSection {
+  readonly section: ThreadListSection;
+  readonly count: number;
+  readonly startIndex: number;
+  readonly threads: readonly EnvironmentThreadShell[];
+}
+
+/** Collapsed sections keep their counts but take no positions in keyboard navigation. */
+export function deriveThreadSearchSections(input: {
+  sections: ReadonlyArray<readonly [ThreadListSection, readonly EnvironmentThreadShell[]]>;
+  matches: (thread: EnvironmentThreadShell) => boolean;
+  collapsed: ReadonlySet<ThreadListSection>;
+  settledLimit: number;
+}) {
+  const sections: ThreadSearchSection[] = [];
+  const visible: EnvironmentThreadShell[] = [];
+  for (const [section, candidates] of input.sections) {
+    const matches = filterSearchableThreads(candidates).filter(input.matches);
+    if (matches.length === 0) continue;
+    if (section === "settled" && matches.length > input.settledLimit) {
+      matches.length = input.settledLimit;
+    }
+    const threads = input.collapsed.has(section)
+      ? EMPTY_THREADS
+      : section === "settled"
+        ? adjacentGroupMembers(matches)
+        : matches;
+    sections.push({ section, count: matches.length, startIndex: visible.length, threads });
+    for (const thread of threads) visible.push(thread);
+  }
+  return { sections, visible };
 }
 
 /** Message matches by `threadSearchMatchKey`, best first; `leads` marks `leadFor`. */
