@@ -1,13 +1,14 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+import type { ThreadSearchSection } from "@t3tools/client-runtime/state/thread-list";
 import { useGT } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
-import type { ComponentProps, RefObject } from "react";
+import { type ComponentProps, Fragment, type RefObject } from "react";
 import { createStore, useStore } from "zustand";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "../../textDirection";
+import { ThreadGroupIcon } from "../ProjectFavicon";
+import type { SidebarSection } from "../Sidebar.logic";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SidebarMenuButton } from "../ui/sidebar";
 import { SidebarSearchResultRow } from "./SidebarThreadRow";
 
@@ -101,28 +102,32 @@ export function SidebarThreadSearchResults({
   ...props
 }: {
   listRef: RefObject<HTMLUListElement | null>;
-  results: ReadonlyArray<EnvironmentThreadShell>;
+  sections: readonly ThreadSearchSection[];
   resultKeys: ReadonlyArray<string>;
+  onToggleSection: (section: SidebarSection) => void;
   highlight: SearchHighlight;
   /** A highlight that left the results, which scrolls into view if it comes back. */
   lostHighlightKey: string | null;
   routeThreadKey: string | null;
-  settledThreadKeys: ReadonlySet<string>;
   projectByKey: ReadonlyMap<string, NonNullable<RowProps["project"]>>;
   projectIconFallbacksByKey: ReadonlyMap<string, NonNullable<RowProps["projectIconFallbacks"]>>;
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   environmentLabelById: ReadonlyMap<string, string>;
   environmentMachineById: ReadonlyMap<string, RowProps["environmentMachine"]>;
   providerEntriesByEnvironment: ReadonlyMap<string, RowProps["providerEntryByInstanceId"]>;
-  matchByKey: ReadonlyMap<string, NonNullable<RowProps["searchMatch"]>>;
-  searchQuery: string;
-  searchMatchQuery: string;
   onHighlight: RowProps["onHighlight"];
   onSelect: RowProps["onSelect"];
   onContextMenu: RowProps["onContextMenu"];
   onFileDropThreads: RowProps["onFileDropThreads"];
 }) {
   const gt = useGT();
+  const sectionLabels: Record<SidebarSection, string> = {
+    pinned: gt({ context: "sidebar section" })`Pinned`,
+    active: gt({ context: "sidebar section" })`Active`,
+    working: gt({ context: "sidebar section" })`Working`,
+    snoozed: gt({ context: "sidebar section" })`Snoozed`,
+    settled: gt({ context: "sidebar section" })`Settled`,
+  };
   const highlight = useStore(props.highlight);
   const activeIndex = activeSearchResultIndex(props.resultKeys, highlight.key, false);
   const scrollIntoView = highlight.scrollIntoView || highlight.key === props.lostHighlightKey;
@@ -134,48 +139,73 @@ export function SidebarThreadSearchResults({
       aria-label={gt`Thread search results`}
       className="flex flex-col gap-px"
     >
-      {props.results.map((thread, index) => {
-        const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-        const projectKey = `${thread.environmentId}:${thread.projectId}`;
-        const isHighlighted = activeIndex === index;
-        const searchMatch =
-          props.matchByKey.get(
-            threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-          ) ?? null;
-        const hasPullRequest =
-          thread.linkedPullRequest != null ||
-          thread.branchPullRequest != null ||
-          (thread.pullRequests?.length ?? 0) > 0;
-        return (
-          <SidebarSearchResultRow
-            key={threadKey}
-            isSettled={props.settledThreadKeys.has(threadKey)}
-            thread={thread}
-            project={props.projectByKey.get(projectKey) ?? null}
-            projectIconFallbacks={props.projectIconFallbacksByKey.get(projectKey)}
-            projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
-            environmentLabel={props.environmentLabelById.get(thread.environmentId) ?? null}
-            environmentMachine={props.environmentMachineById.get(thread.environmentId) ?? "server"}
-            providerEntryByInstanceId={
-              props.providerEntriesByEnvironment.get(thread.environmentId) ?? EMPTY_PROVIDER_ENTRIES
-            }
-            isHighlighted={isHighlighted}
-            isKeyboardHighlighted={isHighlighted && highlight.isKeyboard}
-            scrollIntoView={isHighlighted && scrollIntoView}
-            isRouteActive={props.routeThreadKey === threadKey}
-            resultId={searchResultElementId(index)}
-            resultIndex={index}
-            searchMatch={searchMatch}
-            // Rows get only the queries they show, so typing does not render the others.
-            searchQuery={hasPullRequest ? props.searchQuery : ""}
-            searchMatchQuery={searchMatch ? props.searchMatchQuery : ""}
-            onHighlight={props.onHighlight}
-            onSelect={props.onSelect}
-            onContextMenu={props.onContextMenu}
-            onFileDropThreads={props.onFileDropThreads}
-          />
-        );
-      })}
+      {props.sections.map(({ section, count, threads, startIndex }) => (
+        <Fragment key={section}>
+          <li role="presentation" className="list-none">
+            <CollapsibleSectionHeader
+              {...(section === "snoozed" || section === "settled"
+                ? {
+                    expanded: threads.length > 0,
+                    onMouseDown: (event) => event.preventDefault(),
+                    onClick: () => props.onToggleSection(section),
+                  }
+                : {})}
+              accessory={<span className="font-normal tabular-nums">{count}</span>}
+            >
+              {sectionLabels[section]}
+            </CollapsibleSectionHeader>
+          </li>
+          {threads.map((thread, index) => {
+            const resultIndex = startIndex + index;
+            const threadKey = props.resultKeys[resultIndex]!;
+            const projectKey = `${thread.environmentId}:${thread.projectId}`;
+            const isHighlighted = activeIndex === resultIndex;
+            const startsGroup =
+              thread.group != null && threads[index - 1]?.group?.id !== thread.group.id;
+            return (
+              <Fragment key={threadKey}>
+                {startsGroup ? (
+                  <li
+                    role="presentation"
+                    className="flex h-8 list-none items-center gap-2 px-2.5 text-sm font-medium text-sidebar-foreground"
+                  >
+                    <ThreadGroupIcon icon={thread.group!.icon} className="size-4 shrink-0" />
+                    <span className="min-w-0 truncate" dir={textDirection(thread.group!.name)}>
+                      {thread.group!.name}
+                    </span>
+                  </li>
+                ) : null}
+                <SidebarSearchResultRow
+                  isSettled={section === "settled"}
+                  thread={thread}
+                  project={props.projectByKey.get(projectKey) ?? null}
+                  projectIconFallbacks={props.projectIconFallbacksByKey.get(projectKey)}
+                  projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+                  environmentLabel={props.environmentLabelById.get(thread.environmentId) ?? null}
+                  environmentMachine={
+                    props.environmentMachineById.get(thread.environmentId) ?? "server"
+                  }
+                  providerEntryByInstanceId={
+                    props.providerEntriesByEnvironment.get(thread.environmentId) ??
+                    EMPTY_PROVIDER_ENTRIES
+                  }
+                  isHighlighted={isHighlighted}
+                  isKeyboardHighlighted={isHighlighted && highlight.isKeyboard}
+                  scrollIntoView={isHighlighted && scrollIntoView}
+                  isRouteActive={props.routeThreadKey === threadKey}
+                  resultId={searchResultElementId(resultIndex)}
+                  resultIndex={resultIndex}
+                  inGroup={thread.group != null}
+                  onHighlight={props.onHighlight}
+                  onSelect={props.onSelect}
+                  onContextMenu={props.onContextMenu}
+                  onFileDropThreads={props.onFileDropThreads}
+                />
+              </Fragment>
+            );
+          })}
+        </Fragment>
+      ))}
     </ul>
   );
 }

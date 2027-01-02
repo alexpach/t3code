@@ -1,15 +1,15 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
-import { useGT } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon, ServerIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { part, plural, useGT } from "gt-react";
+import { ServerIcon } from "lucide-react";
 
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Checkbox } from "../ui/checkbox";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
+/** The sidebar's environment filter button. Renders nothing when there is nothing to choose. */
 export function SidebarEnvironmentFilter(props: {
-  readonly label: string;
-  readonly selectedCount: number;
   readonly environments: readonly {
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -20,40 +20,60 @@ export function SidebarEnvironmentFilter(props: {
   readonly onChange: (excludedIds: ReadonlySet<EnvironmentId>) => void;
 }) {
   const gt = useGT();
-  const allSelected = props.selectedCount === props.environments.length;
-  const [expanded, setExpanded] = useState(!allSelected);
-  const panelId = useId();
+  const selected = props.environments.filter(
+    (environment) => !props.excludedEnvironmentIds.has(environment.environmentId),
+  );
+  const selectedCount = selected.length;
+  const allSelected = selectedCount === props.environments.length;
+  if (props.environments.length <= 1 && allSelected) return null;
+  const label = allSelected
+    ? gt`All environments`
+    : selectedCount === 0
+      ? gt`No environments`
+      : selectedCount === 1
+        ? selected[0]!.label
+        : gt`${plural(
+            { count: selectedCount },
+            {
+              one: part`${{ count: selectedCount }} environments`,
+              other: part`${{ count: selectedCount }} environments`,
+            },
+          )}`;
 
   return (
-    <div className="shrink-0 border-t border-border/70 p-1">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => setExpanded((value) => !value)}
-        className="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7 sm:text-sm"
+    <Popover>
+      <PopoverTrigger
+        render={
+          <SidebarHeaderIconButton
+            label={gt`Filter environments`}
+            tooltip={label}
+            className="w-6"
+          />
+        }
       >
-        <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span dir="auto" className="min-w-0 flex-1 truncate">
-          {props.label}
-        </span>
-        {expanded ? (
-          <ChevronUpIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <ServerIcon className="size-4" />
+        {allSelected ? null : (
+          <span
+            aria-hidden
+            className="absolute top-1 right-0.5 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+          />
         )}
-      </button>
-      {expanded ? (
+      </PopoverTrigger>
+      <PopoverPopup
+        align="end"
+        padding="none"
+        width="sm"
+        finalFocus={(closeType) => closeType === "keyboard"}
+      >
         <div
-          id={panelId}
           role="group"
           aria-label={gt`Filter environments`}
-          className="max-h-[min(14rem,calc(var(--available-height)-10rem))] overflow-y-auto"
+          className="max-h-[min(20rem,var(--available-height))] overflow-y-auto p-1"
         >
           <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
             <Checkbox
               checked={allSelected}
-              indeterminate={!allSelected && props.selectedCount > 0}
+              indeterminate={!allSelected && selectedCount > 0}
               onCheckedChange={(checked) =>
                 props.onChange(
                   checked
@@ -95,7 +115,7 @@ export function SidebarEnvironmentFilter(props: {
             </label>
           ))}
         </div>
-      ) : null}
-    </div>
+      </PopoverPopup>
+    </Popover>
   );
 }

@@ -7,6 +7,7 @@ import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
+  resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListStatusInput,
   waitsOnlyOnUserAction,
@@ -40,6 +41,8 @@ import {
   toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
+import { foldLatinDiacritics } from "@t3tools/shared/path";
+import { foldWords } from "@t3tools/shared/paletteSearch";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
@@ -1214,6 +1217,63 @@ export type SidebarTopStatusKind =
   | "waiting"
   | "woke"
   | "working";
+
+/** The sidebar's status filter buttons, most useful first: a narrow sidebar drops the last ones. */
+export const SIDEBAR_STATUS_FILTERS = ["done", "input", "failed", "working", "waiting"] as const;
+export type SidebarStatusFilter = (typeof SIDEBAR_STATUS_FILTERS)[number];
+
+/** The status button that lists a thread, or null when none does. */
+export function resolveSidebarStatusFilter(
+  thread: SidebarThreadSummary,
+  lastVisitedAt: string | undefined,
+): SidebarStatusFilter | null {
+  const row = { ...thread, lastVisitedAt };
+  switch (resolveThreadListRowStatus(row)) {
+    case "approval":
+    case "input":
+    case "action":
+    case "request":
+      return "input";
+    case "preparing":
+    case "working":
+      return "working";
+    case "waiting":
+      return "waiting";
+    case "failed":
+    case "limited":
+      return "failed";
+    case "ready":
+      return hasUnseenCompletion(row) ? "done" : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The threads a status filter lists. Opening a thread can end the status that listed it, so the
+ * open thread stays until the user opens another one.
+ */
+export function nextSidebarStatusListing(
+  listed: readonly string[],
+  matches: readonly string[],
+  openKey: string | null,
+): readonly string[] {
+  return openKey !== null && listed.includes(openKey) && !matches.includes(openKey)
+    ? [...matches, openKey]
+    : matches;
+}
+
+const foldNameSearch = (text: string) =>
+  foldWords(foldLatinDiacritics(text).replace(/[-_/]+/g, " "));
+
+/** Whether each word of the query is in the thread's title or its group's name. */
+export function makeThreadNameMatcher(query: string) {
+  const words = foldNameSearch(query).split(" ");
+  return (thread: Pick<SidebarThreadSummary, "title" | "group">) => {
+    const names = foldNameSearch(`${thread.title} ${thread.group?.name ?? ""}`);
+    return words.every((word) => names.includes(word));
+  };
+}
 
 export { pinOrderKeyBetween };
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
